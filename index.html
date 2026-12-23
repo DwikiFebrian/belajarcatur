@@ -189,6 +189,14 @@ hr{border:0;border-top:1px solid var(--line);margin:14px 0}
 .card table,#main>table{display:block;max-width:100%;overflow-x:auto}
 @media(max-width:640px){td,th{padding:6px 8px}}
 
+/* move-quality badges */
+.mv .bdg{font-style:normal;font-weight:800;font-size:.68em;margin-left:2px;vertical-align:super}
+.b-brilliant{color:#14a5a0}.b-great{color:#4f86d1}.b-inaccuracy{color:var(--warn)}.b-mistake,.b-blunder{color:var(--bad)}
+.pill.brill{background:#d3f1ef;color:#0b6f6b}.pill.great{background:#dce8f8;color:#2b5aa0}
+:root[data-theme="dark"] .pill.brill{background:#12403e;color:#5fd6d0}:root[data-theme="dark"] .pill.great{background:#1b2d47;color:#8db6ee}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]) .pill.brill{background:#12403e;color:#5fd6d0}:root:not([data-theme="light"]) .pill.great{background:#1b2d47;color:#8db6ee}}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+
 </style></head>
 <body>
 <div class="app">
@@ -4760,21 +4768,22 @@ const Engine={
   },
   _msg(l){
     const c=this.cur;if(!c)return;
-    if(l.startsWith('info')&&l.includes(' score ')&&l.includes(' pv ')){
+    if(l.startsWith('info')&&l.includes(' score ')&&l.includes(' pv ')&&!/ (lowerbound|upperbound) /.test(l)){
       const m=l.match(/depth (\d+).*?(?:multipv (\d+) )?score (cp|mate) (-?\d+).*? pv (.+)$/);
-      if(m&&(!m[2]||m[2]==='1'))c.info={depth:+m[1],type:m[3],val:+m[4],pv:m[5].trim().split(/\s+/)};
-    }else if(l.startsWith('bestmove')){this.cur=null;c.res({info:c.info,best:l.split(/\s+/)[1]});}
+      if(m){const o={depth:+m[1],type:m[3],val:+m[4],pv:m[5].trim().split(/\s+/)};if(!m[2]||m[2]==='1')c.info=o;else if(m[2]==='2')c.info2=o;}
+    }else if(l.startsWith('bestmove')){this.cur=null;c.res({info:c.info,info2:c.info2,best:l.split(/\s+/)[1]});}
   },
-  _run(fen,go,skill){
+  _run(fen,go,skill,mpv=1){
     return this.queue=this.queue.then(()=>this.init()).then(()=>new Promise(res=>{
-      this.cur={res,info:null};
+      this.cur={res,info:null,info2:null};
       this.w.postMessage('setoption name Skill Level value '+skill);
+      this.w.postMessage('setoption name MultiPV value '+mpv);
       this.w.postMessage('position fen '+fen);this.w.postMessage(go);
     })).catch(e=>{this.cur=null;throw e;});
   },
   /* returns {cp (side-to-move POV, mate converted to ±(10000-n)), mate, depth, pv[], best} */
-  async analyse(fen,depth=12){
-    const r=await this._run(fen,'go depth '+depth,20);return this._fmt(r);
+  async analyse(fen,depth=12,mpv=1){
+    const r=await this._run(fen,'go depth '+depth,20,mpv);return this._fmt(r);
   },
   async play(fen,skill,movetime){
     const r=await this._run(fen,'go movetime '+movetime,skill);return r.best;
@@ -4783,7 +4792,8 @@ const Engine={
     if(!r.info)return{cp:0,mate:null,depth:0,pv:[],best:r.best,none:true};
     const i=r.info;const mate=i.type==='mate'?i.val:null;
     const cp=mate!==null?(mate>0?10000-mate:-10000-mate):i.val;
-    return{cp,mate,depth:i.depth,pv:i.pv,best:r.best};
+    let cp2=null;if(r.info2){const j=r.info2;cp2=j.type==='mate'?(j.val>0?10000-j.val:-10000-j.val):j.val;}
+    return{cp,mate,depth:i.depth,pv:i.pv,best:r.best,cp2};
   },
   stop(){if(this.w&&this.cur){this.w.postMessage('stop');}},
   status(){return this.state==='ready'?(this.ver==='19'?'Stockfish 19 (lite, WASM) ready':'Stockfish 10 (fallback, asm.js) ready'):this.state==='loading'?'Loading Stockfish…':this.state==='error'?'Engine unavailable: '+this.err:this.available()?'Engine not started':'Engine not available in this environment';}
@@ -5714,7 +5724,7 @@ R.analysis=(m,p)=>{
    <div class="form" style="margin-top:8px"><div class="field"><label for="an-c">I played</label><select id="an-c"><option value="w">White</option><option value="b">Black</option></select></div></div>
    <div class="row" style="margin-top:10px"><button class="btn pri" data-act="anload">Load game</button><button class="btn" data-act="ansample">Insert a sample game</button></div><div class="fb small"></div>
    <p class="xs muted">On Chess.com: Archive → open game → Share → PGN. On Lichess: the game page → Share &amp; export → PGN.</p></div>
-   <div class="card"><h3>Engine status</h3><p class="small">${Engine.available()?esc(Engine.status()):'The engine is not available in this environment. You can still load, replay and annotate games.'}</p><p class="xs muted">Evaluations only appear after Stockfish has actually analysed the position. Nothing is estimated or invented. Auto-tags are heuristics based on those evaluations; check them yourself.</p>
+   <div class="card"><h3>Engine status</h3><p class="small">${Engine.available()?esc(Engine.status()):'The engine is not available in this environment. You can still load, replay and annotate games.'}</p><p class="xs muted">Evaluations only appear after Stockfish has actually analysed the position. Nothing is estimated or invented. Move labels (Brilliant, Great, Best, Excellent, Good, Inaccuracy, Mistake, Blunder) and auto-tags are heuristics computed from those evaluations, similar in spirit to Chess.com but not identical; check them yourself.</p>
    ${pat.total?`<hr><div class="label">Patterns across ${S.analyses.filter(a=>a.evals).length} analysed games</div>${pat.rows.map(r=>hb(r.l,r.p,r.n+'×',r.p>50?'gold':'')).join('')||'<span class="muted small">None yet.</span>'}`:''}</div></div>
    <div class="card" style="margin-top:16px"><h3>Saved games</h3>${rec.length?rec.map(a=>{const i=S.analyses.indexOf(a);return`<div class="entry"><div class="row sp"><div><b>${esc(a.white)} v ${esc(a.black)}</b> <span class="muted small">${a.result} · ${fmtDate(a.date)}</span><div class="xs muted">${a.evals?'Engine analysed · depth '+a.depth:'Not engine analysed'}${a.tags&&a.tags.length?' · '+a.tags.length+' tagged moments':''}</div></div><div class="row"><button class="btn sm" data-act="anopen" data-i="${i}">Open</button><button class="btn sm ghost danger" data-act="andel" data-i="${i}">Delete</button></div></div></div>`;}).join(''):'<div class="empty">No games yet.</div>'}</div>`;
   m.innerHTML=`<div class="wrap">${html}</div>`;
@@ -5738,6 +5748,8 @@ function openAnalysis(m,a){
   let pg;try{pg=parseGame(a.pgn);}catch(e){m.innerHTML='<div class="wrap"><div class="callout bad">Could not parse this PGN.</div></div>';return;}
   const sans=pg.moves.map(x=>x.san);const book=bookInfo(sans);
   const mine=i=>(i%2===0?'w':'b')===a.myColor&&true;
+  const BADGE={brilliant:'!!',great:'!',inaccuracy:'?!',mistake:'?',blunder:'??'};
+  const CLS={brilliant:['Brilliant !!','brill'],great:['Great !','great'],best:['Best','ok'],excellent:['Excellent','ok'],good:['Good',''],book:['Book',''],inaccuracy:['Inaccuracy','warn'],mistake:['Mistake','bad'],blunder:['Blunder','bad']};
   let k=sans.length;let busy=false,cancel=false,sel=null;
   m.innerHTML=`<div class="wrap"><div class="row sp"><div><div class="label">${esc(a.result)} · ${fmtDate(a.date)}</div><h2 style="margin:0">${esc(a.white)} v ${esc(a.black)}</h2><div class="small muted">${book.name?esc(book.name)+' · left known theory after move '+Math.ceil((book.inBook+1)/2)+(book.inBook%2?'':'…'):'Opening not found in the book'}</div></div><button class="btn sm ghost" data-act="anback">Back</button></div>
    <div class="split" style="margin-top:12px"><div class="bwrap"><div class="row sp" style="margin-bottom:4px"><div class="small" id="an-ev">Engine: not run</div><div class="xs muted" id="an-best"></div></div><div id="ab"></div><div class="row" style="margin-top:6px"><button class="btn sm" data-act="ank" data-n="0">⏮</button><button class="btn sm" data-act="ank" data-d="-1">◀</button><button class="btn sm" data-act="ank" data-d="1">▶</button><button class="btn sm" data-act="ank" data-n="end">⏭</button><button class="btn sm ghost" data-act="flipb2">Flip</button></div></div>
@@ -5751,7 +5763,7 @@ function openAnalysis(m,a){
     b.setFen(pg.fens[k],true);b.last=k?[pg.moves[k-1].from,pg.moves[k-1].to]:null;b.arrows=[];
     if(a.best&&a.best[k]){const u=a.best[k];b.arrows=[[u.slice(0,2),u.slice(2,4),'g']];}
     b.render();
-    $('#an-mv').innerHTML=sans.map((s,i)=>{const cl=(a.cls||[])[i];const cls=cl==='blunder'?'t-blunder':cl==='mistake'?'t-mistake':cl==='inaccuracy'?'t-tag':tagFor(i+1).length?'t-tag':'';return(i%2===0?`<span class="n">${i/2+1}.</span>`:'')+`<button class="mv ${i===k-1?'cur':''} ${cls}" data-i="${i+1}">${esc(s)}</button>`;}).join(' ');
+    $('#an-mv').innerHTML=sans.map((s,i)=>{const cl=(a.cls||[])[i];const bg=BADGE[cl];const cls=cl==='blunder'?'t-blunder':cl==='mistake'?'t-mistake':cl==='inaccuracy'?'t-tag':tagFor(i+1).length?'t-tag':'';return(i%2===0?`<span class="n">${i/2+1}.</span>`:'')+`<button class="mv ${i===k-1?'cur':''} ${cls}" data-i="${i+1}">${esc(s)}${bg?`<i class="bdg b-${cl}" title="${cl}">${bg}</i>`:''}</button>`;}).join(' ');
     $('#an-mv').querySelectorAll('.mv').forEach(x=>x.onclick=()=>{k=+x.dataset.i;draw();});
     const e=evalTxt(k);$('#an-ev').innerHTML=e?`Engine eval (White POV): <b>${e}</b>`:`Engine: ${a.evals?'—':'not run'}`;
     const bs=bestSan(k);$('#an-best').textContent=bs&&k<sans.length?'Engine prefers '+bs:'';
@@ -5763,7 +5775,8 @@ function openAnalysis(m,a){
     let h='';
     if(cur){const cl=(a.cls||[])[k-1];const loss=(a.loss||[])[k-1];const mover=cur.color;
       h+=`<div class="label">Move ${Math.ceil(k/2)}${k%2?'.':'…'} ${esc(cur.san)} ${mover===a.myColor?'(you)':'(opponent)'}</div>`;
-      if(cl!==undefined)h+=`<p>${cl==='best'?pill('Best or equal','ok'):pill(cl,cl==='blunder'||cl==='mistake'?'bad':'warn')} <span class="small muted">${loss!=null?'cost ≈ '+Math.round(loss)+' centipawns':''}</span> ${(a.auto||[])[k-1]?`<span class="pill">${esc(a.auto[k-1])}</span>`:''}</p>`;
+      if(cl!==undefined)h+=`<p>${pill((CLS[cl]||[cl,''])[0],(CLS[cl]||[cl,''])[1])} <span class="small muted">${loss!=null&&cl!=='book'?'cost ≈ '+Math.round(loss)+' centipawns':''}</span> ${(a.auto||[])[k-1]?`<span class="pill">${esc(a.auto[k-1])}</span>`:''}</p>`;
+      if((a.exp||[])[k-1])h+=`<p class="small">${esc(a.exp[k-1])}</p>`;
       if(a.best&&a.best[k-1]){const bs=bestSan(k-1);if(bs&&sanNorm(bs)!==sanNorm(cur.san))h+=`<p class="small">Engine preferred <b>${esc(bs)}</b> here.${a.pv&&a.pv[k-1]?` <span class="muted mono">${esc(a.pv[k-1])}</span>`:''}</p>`;}
       if(a.evals&&(a.cls||[])[k-1]&&['blunder','mistake'].includes(a.cls[k-1])&&mover===a.myColor&&bestSan(k-1))h+=`<button class="btn sm" data-act="ansave">Save as a puzzle</button> `;
     }
@@ -5790,6 +5803,7 @@ function openAnalysis(m,a){
       const byPh=['opening','middlegame','endgame'].map(ph=>{const xs=my.filter(x=>x.ph===ph);return{ph,n:xs.length,acpl:xs.length?Math.round(avg(xs.map(x=>Math.min(x.loss,500)))):null,bl:xs.filter(x=>['blunder','mistake'].includes(x.c)).length};});
       const crit=my.filter(x=>['blunder','mistake'].includes(x.c)).sort((x,y)=>y.loss-x.loss).slice(0,4);
       eng=`<div class="card"><h3>Engine summary (your moves, depth ${a.depth})</h3><div class="grid g4 keep2"><div><div class="label">Avg cp loss</div><div class="big">${acpl}</div></div><div><div class="label">Inaccuracies</div><div class="big">${cnt('inaccuracy')}</div></div><div><div class="label">Mistakes</div><div class="big">${cnt('mistake')}</div></div><div><div class="label">Blunders</div><div class="big">${cnt('blunder')}</div></div></div>
+       <div class="chips" style="margin-top:10px">${['brilliant','great','best','excellent','good','book','inaccuracy','mistake','blunder'].map(q=>`<span class="pill ${CLS[q][1]}">${CLS[q][0].replace(/ !+$/,'')} ${cnt(q)}</span>`).join(' ')}</div>
        <table style="margin-top:8px"><thead><tr><th>Phase</th><th>Moves</th><th>Avg loss</th><th>Mistakes+</th></tr></thead><tbody>${byPh.map(x=>`<tr><td>${x.ph}</td><td>${x.n}</td><td>${x.acpl===null?'—':x.acpl}</td><td>${x.bl}</td></tr>`).join('')}</tbody></table>
        ${crit.length?`<div class="label" style="margin-top:10px">Critical moments (click to jump)</div>${crit.map(x=>`<button class="btn sm" data-act="ank" data-n="${x.i+1}" style="margin:2px">${Math.ceil((x.i+1)/2)}${x.i%2?'…':'.'} ${esc(sans[x.i])} · ${x.c}${a.auto[x.i]?' · '+esc(a.auto[x.i]):''}</button>`).join('')}`:'<p class="small muted">No mistakes or blunders found on your side at this depth.</p>'}
        <div style="margin-top:10px">${lineChart({series:[{name:'Evaluation (White POV, pawns)',color:'var(--c1)',pts:a.evals.map((v,i)=>[i,clipCp(v)/100]),noDots:true}],hlines:[{y:0,label:'equal',color:'var(--muted)'}],h:170,yMin:-8,yMax:8,xFmt:v=>'ply '+v,label:'Evaluation graph'})}</div><p class="xs muted">Depth ${a.depth} in a browser engine is a guide, not a verdict. Evaluations are clipped at ±8 pawns for the graph.</p></div>`;
@@ -5802,7 +5816,7 @@ function openAnalysis(m,a){
   const engineCard=()=>`<div class="card"><h3>Engine analysis</h3>${Engine.available()?`<p class="small">Stockfish runs inside this page (version shown under Engine status). Higher depth is stronger but slower; keep this tab open while it works.</p><div class="form"><div class="field"><label for="an-d">Depth</label><select id="an-d"><option value="10">10 (fast)</option><option value="12" selected>12 (balanced)</option><option value="14">14 (slower)</option></select></div></div><div class="row" style="margin-top:8px"><button class="btn pri" data-act="anrun">Analyze with Stockfish</button><button class="btn" data-act="ancancel">Cancel</button></div><div id="an-prog" style="margin-top:8px"></div>`:'<p>The engine is not available here, so no evaluations are shown. Use the manual workflow and tags instead.</p>'}</div>`;
   async function runEngine(){
     if(busy)return;busy=true;cancel=false;const d=+($('#an-d')||{value:12}).value;const n=pg.fens.length;const prog=$('#an-prog');
-    const ev=new Array(n).fill(null),best=new Array(n).fill(null),pv=new Array(n).fill(null),stmCp=new Array(n).fill(null);
+    const sec=new Array(n).fill(null),ev=new Array(n).fill(null),best=new Array(n).fill(null),pv=new Array(n).fill(null),stmCp=new Array(n).fill(null);
     try{
       prog.innerHTML='<div class="small muted">Starting engine…</div>';await Engine.init();
       for(let i=0;i<n;i++){
@@ -5810,18 +5824,33 @@ function openAnalysis(m,a){
         prog.innerHTML=`<div class="small muted">Position ${i+1} of ${n}</div>${bar(100*i/n)}`;
         const g=new Chess(pg.fens[i]);
         if(g.isCheckmate()){stmCp[i]=-10000;}else if(g.isDraw()||g.isStalemate()){stmCp[i]=0;}
-        else{const r=await Engine.analyse(pg.fens[i],d);if(cancel)break;stmCp[i]=r.cp;best[i]=r.best;
+        else{const r=await Engine.analyse(pg.fens[i],d,2);if(cancel)break;stmCp[i]=r.cp;best[i]=r.best;sec[i]=r.cp2;
           try{const gg=new Chess(pg.fens[i]);const out=[];for(const u of r.pv.slice(0,5)){out.push(gg.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]}).san);}pv[i]=out.join(' ');}catch(e){}}
         ev[i]=wpov(stmCp[i],pg.fens[i]);
         a.evals=ev.map(v=>v===null?0:v);a.depth=d;a.best=best;a.pv=pv;k=Math.min(k,n-1);
       }
       if(!cancel){
-        const cls=[],loss=[],ph=[],auto=[],tg=[];
+        const cls=[],loss=[],ph=[],auto=[],tg=[],exp=[];
+        const VAL={p:1,n:3,b:3,r:5,q:9};const mat=(g,col)=>{let t=0;for(const row of g.board())for(const q of row)if(q&&q.type!=='k')t+=(q.color===col?1:-1)*VAL[q.type];return t;};
+        const sacOf=i=>{try{const col=pg.moves[i].color;const m0=mat(new Chess(pg.fens[i]),col);const txt=pv[i+1];if(!txt)return 0;const q=txt.split(' ').slice(0,4);const nn=q.length-(q.length%2);if(nn<2)return 0;const g=new Chess(pg.fens[i+1]);for(let j=0;j<nn;j++)g.move(q[j]);return m0-mat(g,col);}catch(e){return 0;}};
         for(let i=0;i<n-1;i++){
           const mv=pg.moves[i];const before=clipCp(stmCp[i]),after=clipCp(-stmCp[i+1]);let l=Math.max(0,before-after);
           const isBest=best[i]&&(mv.from+mv.to+(mv.promotion||''))===best[i];if(isBest)l=0;
-          const c=l<=30?'best':l<60?'good':l<150?'inaccuracy':l<300?'mistake':'blunder';
-          cls.push(l<=30?'best':c);loss.push(l);const phs=phaseOf(pg.fens[i],i+1,book.inBook);ph.push(phs);
+          let c,ex='';
+          const gapCp=sec[i]==null?null:before-clipCp(sec[i]);
+          if(i<book.inBook)c='book';
+          else{
+            c=(isBest||l<=10)?'best':l<=30?'excellent':l<60?'good':l<150?'inaccuracy':l<300?'mistake':'blunder';
+            if(c==='best'||c==='excellent'){
+              const recap=i>0&&/x/.test(mv.san)&&/x/.test(pg.moves[i-1].san)&&pg.moves[i-1].to===mv.to;
+              const mateN=stmCp[i]>=9000?10000-stmCp[i]:null;
+              const sac=sacOf(i);
+              if(!recap&&sac>=3&&after>=-100&&(before<600||(mateN!==null&&mateN>=2))){c='brilliant';ex='You gave up about '+sac+' points of material in the engine line, yet the position holds or wins'+(mateN!==null?' (forced mate in '+mateN+')':'')+'. That is what makes it brilliant.';}
+              else if(c==='best'&&!recap&&gapCp!==null&&gapCp>=200&&clipCp(sec[i])<300&&before>-300&&!(mateN!==null&&mateN<=1)&&!new Chess(pg.fens[i]).inCheck()){c='great';ex='The only move that keeps the evaluation: the next best option was about '+Math.round(gapCp)+' centipawns worse.';}
+            }
+          }
+          exp.push(ex);
+          cls.push(c);loss.push(l);const phs=phaseOf(pg.fens[i],i+1,book.inBook);ph.push(phs);
           let au='';
           if(['inaccuracy','mistake','blunder'].includes(c)){
             const bu=best[i];let bmv=null;try{const gg=new Chess(pg.fens[i]);bmv=bu?gg.move({from:bu.slice(0,2),to:bu.slice(2,4),promotion:bu[4]}):null;}catch(e){}
@@ -5837,7 +5866,7 @@ function openAnalysis(m,a){
           }
           auto.push(au);
         }
-        a.cls=cls;a.loss=loss;a.ph=ph;a.auto=auto;a.tags=(a.tags||[]).filter(t=>t.man).concat(tg);
+        a.cls=cls;a.exp=exp;a.sec=sec;a.loss=loss;a.ph=ph;a.auto=auto;a.tags=(a.tags||[]).filter(t=>t.man).concat(tg);
         const myMs=cls.map((c,i)=>({c,i,l:loss[i]})).filter(x=>(x.i%2===0?'w':'b')===a.myColor);
         if(myMs.length)S.engineAcpl=(S.engineAcpl||[]).concat([{date:ymd(),acpl:Math.round(avg(myMs.map(x=>Math.min(x.l,500))))}]).slice(-40);
       }
